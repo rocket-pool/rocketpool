@@ -16,6 +16,8 @@ const chain = process.env.CHAIN || 'mainnet';
 const verify = process.env.VERIFY === 'true' || false;
 const preamble = process.env.PREAMBLE || null;
 const etherscanApiKey = process.env.ETHERSCAN_API_KEY || null;
+const minipoolFixtureChainId = process.env.MINIPOOL_FIXTURE_CHAIN_ID;
+const minipoolFixtureArtifact = minipoolFixtureChainId ? artifacts.require('MinipoolFixtureFactory') : null;
 
 const chainOpts = {
     'mainnet': {
@@ -65,6 +67,31 @@ const chainOpts = {
         mintDRPL: true,
         setDefaults: true,
     },
+    'plataberget': {
+        chainId: 7091047534n,
+        deployer: {
+            // https://github.com/ethpandaops/glamsterdam-devnets/blob/master/network-configs/devnet-8/metadata/config.yaml
+            genesisForkVersion: '0x10733183',
+            depositAddress: '0x00000000219ab540356cBB839Cbe05303d7705Fa',
+            fixedSupplyTokenAddress: null,
+            secondsPerSlot: 12n,
+            slotsPerHistoricalRoot: 8192n,
+            beaconRootsHistoryBufferLength: 8191n,
+            beaconRoots: '0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02',
+            forkSlots: [
+                0n,             // Altair
+                0n,             // Bellatrix
+                0n,             // Capella
+                0n,             // Deneb
+                0n,             // Electra
+                0n,             // Fulu
+                1536n * 32n,    // Gloas
+            ]
+        },
+        deployStorageHelper: true,
+        mintDRPL: true,
+        setDefaults: true,
+    },
     'private': {
         deployer: {
         genesisForkVersion: process.env.GENESIS_FORK_VERSION,
@@ -100,6 +127,12 @@ injectBNHelpers();
 
 async function deploy() {
     const opts = chainOpts[chain];
+    if (opts.chainId !== undefined) {
+        const { chainId } = await ethers.provider.getNetwork();
+        if (chainId !== opts.chainId) {
+            throw new Error(`CHAIN=${chain} requires RPC chain ID ${opts.chainId}, got ${chainId}`);
+        }
+    }
     const [signer] = await ethers.getSigners();
     const deployer = new RocketPoolDeployer(signer, opts.deployer);
 
@@ -108,6 +141,21 @@ async function deploy() {
         deployer.contractPlan['storageHelper'] = {
             constructorArgs: () => deployer.defaultConstructorArgs(),
             artifact: artifacts.require('StorageHelper'),
+        };
+    }
+
+    if (minipoolFixtureArtifact) {
+        const expectedChainId = BigInt(minipoolFixtureChainId);
+        const { chainId } = await ethers.provider.getNetwork();
+        if (chain === 'mainnet' || chainId === 1n || chainId !== expectedChainId) {
+            throw new Error('Minipool fixture deployment requires the configured devnet chain ID');
+        }
+        const legacyDelegate = JSON.parse(fs.readFileSync(
+            'test/harness/releases/v1.4/artifacts/RocketMinipoolDelegate.json', 'utf8',
+        ));
+        deployer.contractPlan['minipoolFixtureFactory'] = {
+            constructorArgs: () => [...deployer.defaultConstructorArgs(), expectedChainId, legacyDelegate.bytecode],
+            artifact: minipoolFixtureArtifact,
         };
     }
 
