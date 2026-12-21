@@ -1,40 +1,5 @@
-import path from 'path';
-import axios from 'axios';
-import * as querystring from 'node:querystring';
-import fs from 'fs';
-
-function treeShake(sources, file) {
-    const returns = {};
-
-    if (!(file in sources)) {
-        throw new Error(`Cannot find source for file ${file}`);
-    }
-
-    const content = sources[file].content;
-    const importsOld = content.matchAll(/import "(.+)"/g);
-    const importsNew = content.matchAll(/import {.+} from "(.+)"/g);
-
-    const imports = [...importsOld, ...importsNew];
-
-    for (const match of imports) {
-        let i = match[1];
-
-        if (!i.startsWith('@')) {
-            const dir = path.dirname(file);
-            i = path.normalize(path.join(dir, i));
-        }
-
-        const subImports = treeShake(sources, i);
-
-        for (const si in subImports) {
-            returns[si] = subImports[si];
-        }
-    }
-
-    returns[file] = sources[file];
-
-    return returns;
-}
+const axios = require('axios');
+const querystring = require('node:querystring');
 
 const defaultOpts = {
     license: 5,
@@ -50,7 +15,7 @@ const chainIdMap = {
     'hoodi': '560048',
 };
 
-export class EtherscanVerifier {
+class EtherscanVerifier {
     constructor(buildInfos, opts = {}) {
         this.buildInfos = buildInfos;
         this.opts = { ...defaultOpts, ...opts };
@@ -98,58 +63,25 @@ export class EtherscanVerifier {
             return null;
         }
 
-        let sources;
-        try {
-            sources = treeShake(buildInfo.input.sources, sourceName);
-        } catch (error) {
-            this.log(`    - Failed to shake source tree`, 'red');
-            console.error(error);
-            return false;
-        }
-
-        sources = this.applyPreamble(sources);
-
-        const inputJSON = {
-            sources,
-            language: buildInfo.input.language,
-            settings: buildInfo.input.settings,
-        };
-
-        return await this.submitVerification(inputJSON, sourceName + ":" + contractName, address, buildInfo.solcLongVersion, constructorArgs);
+        const input = this.getStandardJsonInput(buildInfoId, contractName, sourceName);
+        return this.submitVerification(input, sourceName + ':' + contractName, address, buildInfo.solcLongVersion, constructorArgs);
     }
 
     getStandardJsonInput(buildInfoId, contractName, sourceName) {
         const buildInfo = this.buildInfos[buildInfoId];
+        if (!buildInfo) return null;
 
-        if (buildInfo === undefined) {
-            return null;
+        // Solidity metadata lists the complete dependency set, including multiline imports.
+        const metadata = buildInfo.output?.contracts?.[sourceName]?.[contractName]?.metadata;
+        const files = Object.keys(metadata ? JSON.parse(metadata).sources : buildInfo.input.sources);
+        const sources = {};
+        for (const file of files) {
+            const source = buildInfo.input.sources[file];
+            if (!source) throw new Error(`Missing source ${file} for ${contractName}`);
+            const preamble = file.startsWith('contracts/') ? this.opts.preamble : '';
+            sources[file] = { content: preamble + source.content };
         }
-
-        let sources = treeShake(buildInfo.input.sources, sourceName);
-        sources = this.applyPreamble(sources);
-
-        return {
-            sources,
-            language: buildInfo.input.language,
-            settings: buildInfo.input.settings,
-        };
-    }
-
-    applyPreamble(sources) {
-        let prefixedSources = {};
-
-        for (let contractPath in sources) {
-            // If the path begins with project: then it's one of our files, so add the preamble
-            if (contractPath.startsWith('contracts/')) {
-                contractPath = contractPath.substring(''.length);
-                const content = this.opts.preamble + sources[contractPath].content;
-                prefixedSources[contractPath] = { content };
-            } else {
-                prefixedSources[contractPath] = { content: sources[contractPath].content };
-            }
-        }
-
-        return prefixedSources;
+        return { ...buildInfo.input, sources };
     }
 
     async getVerificationStatus(guid) {
@@ -159,7 +91,9 @@ export class EtherscanVerifier {
 
     async isVerified(address) {
         const result = await axios.get(`${endpoint}?chainid=${chainIdMap[this.opts.chain]}&module=contract&action=getabi&apikey=${this.opts.apiKey}&address=${address}`);
-        return result.data.status !== '0';
+        if (result.data.status === '1') return true;
+        if (/not verified/i.test(result.data.result)) return false;
+        throw new Error(`Etherscan ABI lookup failed: ${result.data.result}`);
     }
 
     async submitVerification(inputJSON, contractName, address, compilerVersion, constructorArgs) {
@@ -172,7 +106,6 @@ export class EtherscanVerifier {
         this.log(`    - Submitting to Etherscan`);
 
         const payload = {
-            apikey: this.opts.apiKey,
             module: 'contract',
             action: 'verifysourcecode',
             contractaddress: address,
@@ -180,36 +113,15 @@ export class EtherscanVerifier {
             codeformat: 'solidity-standard-json-input',
             contractname: contractName,
             compilerversion: 'v' + compilerVersion,
-            optimizationUsed: 0, // unused
-            runs: 200, // unused
-            evmversion: '', // unused
-            constructorArguements: constructorArgs,
+            constructorArguments: constructorArgs,
             licenseType: this.opts.license,
-            libraryname1: '',
-            libraryaddress1: '',
-            libraryname2: '',
-            libraryaddress2: '',
-            libraryname3: '',
-            libraryaddress3: '',
-            libraryname4: '',
-            libraryaddress4: '',
-            libraryname5: '',
-            libraryaddress5: '',
-            libraryname6: '',
-            libraryaddress6: '',
-            libraryname7: '',
-            libraryaddress7: '',
-            libraryname8: '',
-            libraryaddress8: '',
-            libraryname9: '',
-            libraryaddress9: '',
-            libraryname10: '',
-            libraryaddress10: '',
         };
 
         // Submit to API
         const formData = querystring.stringify(payload);
-        const result = await axios.post(`${endpoint}?chainid=${chainIdMap[this.opts.chain]}`, formData);
+        const result = await axios.post(endpoint, formData, {
+            params: { chainid: chainIdMap[this.opts.chain], apikey: this.opts.apiKey },
+        });
 
         // Check result
         if (result.data.status !== '1') {
@@ -222,3 +134,5 @@ export class EtherscanVerifier {
         }
     }
 }
+
+module.exports = { EtherscanVerifier, chainIdMap };

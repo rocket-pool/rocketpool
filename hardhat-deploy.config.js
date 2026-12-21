@@ -34,6 +34,12 @@ module.exports = Object.assign(common, {
         ],
     },
     networks: {
+        hardhat: {
+            accounts: {
+                count: 50,
+                accountsBalance: '10000000000000000000000000',
+            },
+        },
         custom: {
             url: `${providerUrl}`,
             accounts: {

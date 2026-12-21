@@ -5,6 +5,7 @@ import { EtherscanVerifier } from '../test/_helpers/verify';
 import fs from 'fs';
 import path from 'path';
 
+const beaconChains = require('./upgrade-beacon-chains');
 const hre = require('hardhat');
 const ethers = hre.ethers;
 
@@ -19,18 +20,8 @@ const chainOpts = {
             depositAddress: '0x00000000219ab540356cBB839Cbe05303d7705Fa',
             rocketTokenRPLFixedSupply: '0xb4efd85c19999d84251304bda99e90b92300bd93',
             secondsPerSlot: 12n,
-            slotsPerHistoricalRoot: 8192n,
             beaconRootsHistoryBufferLength: 8191n,
-            beaconRoots: '0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02',
-            forkSlots: [
-                74240n * 32n,   // Altair
-                144896n * 32n,  // Bellatrix
-                194048n * 32n,  // Capella
-                269568n * 32n,  // Deneb
-                364032n * 32n,  // Electra
-                411392n * 32n,  // Fulu
-                18446744073709551615n, // Gloas (not configured)
-            ]
+            ...beaconChains.mainnet,
         },
         deployStorageHelper: false,
         mintDRPL: false,
@@ -41,18 +32,8 @@ const chainOpts = {
             depositAddress: '0x00000000219ab540356cBB839Cbe05303d7705Fa',
             rocketTokenRPLFixedSupply: null,
             secondsPerSlot: 12n,
-            slotsPerHistoricalRoot: 8192n,
             beaconRootsHistoryBufferLength: 8191n,
-            beaconRoots: '0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02',
-            forkSlots: [
-                0n,             // Altair
-                0n,             // Bellatrix
-                0n,             // Capella
-                0n,             // Deneb
-                2048n * 32n,    // Electra
-                50688n * 32n,   // Fulu
-                18446744073709551615n, // Gloas (not configured)
-            ]
+            ...beaconChains.hoodi,
         },
         deployStorageHelper: true,
         mintDRPL: true,
@@ -60,21 +41,11 @@ const chainOpts = {
     },
     'private': {
         deployer: {
-        depositAddress: '0x00000000219ab540356cBB839Cbe05303d7705Fa',
-        rocketTokenRPLFixedSupply: null,
-        secondsPerSlot: 12n,
-        slotsPerHistoricalRoot: 8192n,
-        beaconRootsHistoryBufferLength: 8191n,
-        beaconRoots: '0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02',
-        forkSlots: [
-            0n, // Altair
-            0n, // Bellatrix
-            0n, // Capella
-            0n, // Deneb
-            0n, // Electra
-            0n, // Fulu
-            18446744073709551615n, // Gloas (not configured)
-        ],
+            depositAddress: '0x00000000219ab540356cBB839Cbe05303d7705Fa',
+            rocketTokenRPLFixedSupply: null,
+            secondsPerSlot: 12n,
+            beaconRootsHistoryBufferLength: 8191n,
+            ...beaconChains.private,
         },
         deployStorageHelper: true,
         mintDRPL: true,

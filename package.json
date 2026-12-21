@@ -7,6 +7,8 @@
   "scripts": {
     "compile": "hardhat compile",
     "deploy": "hardhat run scripts/deploy.js",
+    "deploy:upgrade:1.4.1": "hardhat run --config hardhat-deploy.config.js --network custom scripts/deploy-upgrade.v1.4.1.js",
+    "verify": "node scripts/etherscan-verify.js",
     "test": "hardhat test --bail",
     "test-deploy": "hardhat test --config hardhat-deploy.config.js --bail",
     "test-gas": "REPORT_GAS=1 hardhat test --config hardhat-deploy.config.js --bail",
